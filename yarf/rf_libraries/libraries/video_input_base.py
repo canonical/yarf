@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import astuple
 from pathlib import Path
 from types import ModuleType
@@ -32,6 +33,7 @@ from yarf.rf_libraries.libraries.image.utils import (
     draw_point_on_image,
     log_image,
 )
+from yarf.rf_libraries.libraries.ocr import window_fallback
 from yarf.rf_libraries.libraries.ocr.line_reader import read_lines
 from yarf.rf_libraries.libraries.ocr.rapidocr import RapidOCRReader
 from yarf.rf_libraries.variables.video_input_vars import (
@@ -263,8 +265,10 @@ class VideoInputBase(ABC):
         region: Optional[Region] = None,
         similarity: Optional[float] = None,
         confidence: Optional[float] = None,
+        color: Optional[Union[RGB, tuple[int, int, int]]] = None,
+        color_tolerance: int = 20,
+        window_search_state: window_fallback.WindowSearchState | None = None,
     ) -> list[dict]:
-        matched_text_regions: list[dict] = []
         regex_prefix = "regex:"
 
         if isinstance(self.ocr, RapidOCRReader):
@@ -273,38 +277,103 @@ class VideoInputBase(ABC):
             if confidence is not None:
                 RapidOCRReader._validate_threshold("confidence", confidence)
 
-        def find_match(match_text: str) -> list[dict]:
+        def find_match(
+            match_text: str, search_region: Optional[Region]
+        ) -> list[dict]:
             if isinstance(self.ocr, RapidOCRReader):
                 return self.ocr.find(
                     image,  # type: ignore[arg-type]
                     match_text,
-                    region=region,
+                    region=search_region,
                     similarity=similarity,
                     confidence=confidence,
                 )
             return self.ocr.find(
                 image,  # type: ignore[arg-type]
                 match_text,
-                region=region,
+                region=search_region,
             )
 
-        if text.startswith(regex_prefix):
-            read_image = (
-                to_image(image).crop(region.as_tuple())  # type: ignore[union-attr]
-                if region is not None
-                else image
-            )
-            image_text = self.ocr.read(read_image)  # type: ignore[arg-type]
-            unique_match_texts = set(
-                re.findall(rf"{text[len(regex_prefix) :]}", image_text)
-            )
-            for match_text in unique_match_texts:
-                matched_text_regions.extend(find_match(match_text))
+        def search(
+            search_region: Optional[Region],
+            stop: Optional[Callable[[], bool]] = None,
+        ) -> list[dict]:
+            if not text.startswith(regex_prefix):
+                matches = find_match(text, search_region)
+            else:
+                read_image = (
+                    to_image(image).crop(search_region.as_tuple())  # type: ignore[union-attr]
+                    if search_region is not None
+                    else image
+                )
+                image_text = self.ocr.read(read_image)  # type: ignore[arg-type]
+                matches = []
+                for match_text in set(
+                    re.findall(rf"{text[len(regex_prefix) :]}", image_text)
+                ):
+                    # Each lookup is an OCR pass, so a window search stops at
+                    # the Match Text timeout between lookups too.
+                    if stop is not None and stop():
+                        break
+                    if match_text:
+                        matches.extend(find_match(match_text, search_region))
 
-        else:
-            matched_text_regions = find_match(text)
+            if color is not None:
+                # Regions are in the coordinates of the full image.
+                matches = self._find_text_with_color(
+                    text,
+                    image,  # type: ignore[arg-type]
+                    matches,
+                    color,
+                    color_tolerance,  # type: ignore[arg-type]
+                )
+            return matches
 
-        return matched_text_regions
+        matched_text_regions = search(region)
+        if matched_text_regions:
+            return matched_text_regions
+
+        return window_fallback.search_windows(
+            text,
+            image,  # type: ignore[arg-type]
+            region,
+            search,
+            window_search_state,
+        )
+
+    def _log_text_matches(
+        self,
+        text: str,
+        image: Image.Image,
+        region: Optional[Region],
+        matched_text_regions: list[dict],
+    ) -> None:
+        """
+        Log debug images for text matches.
+
+        Args:
+            text: Text or regex that was searched for.
+            image: Full image in which the text was found.
+            region: Region searched before the fallback, if any.
+            matched_text_regions: Matches to draw and log.
+        """
+        if os.getenv("YARF_LOG_LEVEL") != "DEBUG":
+            return
+
+        for match in matched_text_regions:
+            similarity_str = f"{match['similarity']:.2f}"
+            confidence_str = f"{match['confidence']:.2f}"
+            matched_image = self._draw_region_on_image(
+                image.copy(), match["region"]
+            )
+            if region:
+                matched_image = matched_image.crop(region.as_tuple())
+            log_image(
+                matched_image,
+                f"Found text matching '{text}' with similarity "
+                f"{similarity_str}, confidence {confidence_str}: "
+                f"'{match['text']}'",
+            )
 
     @keyword
     async def find_text(
@@ -321,6 +390,12 @@ class VideoInputBase(ABC):
         Find the specified text in the provided image or grab a screenshot to
         search from. The region can be specified directly in the robot file
         using `RPA.core.geometry.to_region`
+
+        When the text is not found, the search is repeated inside each window
+        found on screen, which catches text that OCR misses on the whole
+        screen but makes a miss slower. With `color` set, matches in the
+        wrong color count as not found. Set ${OCR_WINDOW_FALLBACK} to False
+        to turn this off.
 
         Args:
             text: text or regex to search for, use the format `regex:<regex-string>`
@@ -356,41 +431,17 @@ class VideoInputBase(ABC):
         if not image:
             image = await self._grab_and_save_screenshot()
 
-        matched_text_regions: list[dict] = []
-        ocr_text_regions: list[dict] = self._get_ocr_text_from_image(
+        matched_text_regions: list[dict] = self._get_ocr_text_from_image(
             text,
             image=image,
             region=region,
             similarity=similarity,
             confidence=confidence,
+            color=color,
+            color_tolerance=color_tolerance,
         )
-        if color is None:
-            matched_text_regions = ocr_text_regions
-        else:
-            matched_text_regions = self._find_text_with_color(
-                text,
-                image,
-                ocr_text_regions,
-                color,
-                color_tolerance,
-            )
 
-        # Log all the matches if in debug mode (If there are any matches)
-        if os.getenv("YARF_LOG_LEVEL") == "DEBUG":
-            for match in matched_text_regions:
-                similarity_str = f"{match['similarity']:.2f}"
-                confidence_str = f"{match['confidence']:.2f}"
-                matched_image = self._draw_region_on_image(
-                    image.copy(), match["region"]
-                )
-                if region:
-                    matched_image = matched_image.crop(region.as_tuple())  # type: ignore[union-attr]
-                log_image(
-                    matched_image,
-                    f"Found text matching '{text}' with similarity "
-                    f"{similarity_str}, confidence {confidence_str}: "
-                    f"'{match['text']}'",
-                )
+        self._log_text_matches(text, image, region, matched_text_regions)
 
         return matched_text_regions
 
@@ -650,6 +701,11 @@ class VideoInputBase(ABC):
         best match. The region can be specified directly in the robot file
         using `RPA.core.geometry.to_region`.
 
+        As in `Find Text`, a poll that misses the text searches again inside
+        each window found on screen. This makes each such poll slower, so the
+        screen is checked less often, and the window search stops at the
+        timeout. Set ${OCR_WINDOW_FALLBACK} to False to turn this off.
+
         Args:
             text: text or regex to match, use the format `regex:<regex-string>`
                   if the text we want to find is a regex.
@@ -682,6 +738,9 @@ class VideoInputBase(ABC):
         print(f"\nLooking for '{text}'")
         print(region)
         start_time = time.monotonic()
+        window_search_state = window_fallback.WindowSearchState(
+            start_time + timeout
+        )
         first_iteration = True
         while True:
             iteration_start_time = time.monotonic()
@@ -699,27 +758,17 @@ class VideoInputBase(ABC):
                 else image
             )
 
-            color_rgb = to_RGB(color)
-            # if no color was given, simply find any text
-            if color_rgb is None:
-                text_matches = await self.find_text(
-                    text,
-                    image=image,
-                    region=region,
-                    similarity=similarity,
-                    confidence=confidence,
-                )
-
-            else:  # a color was given.
-                text_matches = await self.find_text(
-                    text=text,
-                    image=image,
-                    region=region,
-                    color=color_rgb,
-                    color_tolerance=color_tolerance,
-                    similarity=similarity,
-                    confidence=confidence,
-                )
+            text_matches = self._get_ocr_text_from_image(
+                text,
+                image=image,
+                region=region,
+                similarity=similarity,
+                confidence=confidence,
+                color=to_RGB(color),
+                color_tolerance=color_tolerance,
+                window_search_state=window_search_state,
+            )
+            self._log_text_matches(text, image, region, text_matches)
 
             if text_matches:
                 return text_matches, cropped_image
