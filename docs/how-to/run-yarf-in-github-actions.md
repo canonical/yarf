@@ -130,6 +130,7 @@ The following inputs shape the YARF invocation:
 | `robotframework-args` | Arguments appended after `--`, such as `--suite` or `--test`.                  |
 | `yarf-ref`            | Git ref to install YARF from. Defaults to the ref the action was called at.    |
 | `yarf-path`           | Path to a YARF source tree to install instead. Takes priority over `yarf-ref`. |
+| `yarf-extras`         | Optional YARF extras to install, such as `onnxruntime`.                        |
 
 ```{code-block} yaml
 ---

@@ -36,11 +36,11 @@ def mock_to_image():
 
 @pytest.fixture
 def rapid_ocr():
-    RapidOCRReader.instance = None
+    RapidOCRReader.instances.clear()
     with patch("yarf.rf_libraries.libraries.ocr.rapidocr.RapidOCR"):
         reader = RapidOCRReader()
     yield reader
-    RapidOCRReader.instance = None
+    RapidOCRReader.instances.clear()
 
 
 def _tesseract_data():

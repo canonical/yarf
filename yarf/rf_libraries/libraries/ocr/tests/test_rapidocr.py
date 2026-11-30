@@ -3,7 +3,9 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from rapidocr import EngineType
 
+from yarf.lib.inference import INFERENCE_ENGINE_ENV, InferenceEngine
 from yarf.rf_libraries.libraries.geometry.quad import Quad
 from yarf.rf_libraries.libraries.ocr.rapidocr import OCRResult, RapidOCRReader
 from yarf.vendor.RPA.core.geometry import Region
@@ -27,7 +29,7 @@ def mock_to_image():
 
 
 def reset_reader():
-    RapidOCRReader.instance = None
+    RapidOCRReader.instances.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -44,13 +46,54 @@ class TestRapidOCR:
         result = RapidOCRReader()
         assert result.reader == mock_reader()
 
-    def test_init_loads_reader_once(self, mock_reader):
+    def test_init_loads_reader_once(self, mock_reader, monkeypatch):
+        monkeypatch.delenv(INFERENCE_ENGINE_ENV, raising=False)
         first = RapidOCRReader()
         second = RapidOCRReader()
 
         assert first is second
+        assert first.engine is InferenceEngine.OPENVINO
         assert first.reader == mock_reader.return_value
-        mock_reader.assert_called_once_with()
+        mock_reader.assert_called_once_with(
+            params={
+                "Det.engine_type": EngineType.OPENVINO,
+                "Cls.engine_type": EngineType.OPENVINO,
+                "Rec.engine_type": EngineType.OPENVINO,
+            }
+        )
+
+    @patch("yarf.rf_libraries.libraries.ocr.rapidocr.import_onnxruntime")
+    def test_init_with_onnxruntime(self, mock_import, mock_reader):
+        reader = RapidOCRReader("onnxruntime")
+
+        assert reader.engine is InferenceEngine.ONNXRUNTIME
+        mock_import.assert_called_once_with()
+        mock_reader.assert_called_once_with(
+            params={
+                "Det.engine_type": EngineType.ONNXRUNTIME,
+                "Cls.engine_type": EngineType.ONNXRUNTIME,
+                "Rec.engine_type": EngineType.ONNXRUNTIME,
+            }
+        )
+
+    @patch("yarf.rf_libraries.libraries.ocr.rapidocr.import_onnxruntime")
+    def test_init_uses_engine_from_environment(
+        self, mock_import, mock_reader, monkeypatch
+    ):
+        monkeypatch.setenv(INFERENCE_ENGINE_ENV, "onnxruntime")
+
+        assert RapidOCRReader().engine is InferenceEngine.ONNXRUNTIME
+
+    @patch("yarf.rf_libraries.libraries.ocr.rapidocr.import_onnxruntime")
+    def test_init_keeps_one_instance_per_engine(
+        self, mock_import, mock_reader
+    ):
+        openvino = RapidOCRReader("openvino")
+        onnxruntime = RapidOCRReader("onnxruntime")
+
+        assert openvino is not onnxruntime
+        assert RapidOCRReader("openvino") is openvino
+        assert mock_reader.call_count == 2
 
     def test_read(self, mock_reader):
         mock_reader.reader.return_value = MockRapidOCROutput(

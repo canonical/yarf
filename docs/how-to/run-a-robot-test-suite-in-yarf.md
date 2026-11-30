@@ -184,6 +184,27 @@ progress, warnings, result file messages and keyword failure traces, and
 keeps its errors. The Robot Framework `--consolecolors` and `--consolemarkers`
 options cannot force colours or progress markers onto a redirected stream.
 
+## Choose the inference engine
+
+YARF runs its machine learning models, used for RapidOCR text recognition and
+cursor detection, with [OpenVINO](https://docs.openvino.ai/) by default. To use
+ONNX Runtime instead, install YARF from source with the `onnxruntime` extra and
+set the `YARF_INFERENCE_ENGINE` environment variable:
+
+```shell
+uv sync --extra onnxruntime
+YARF_INFERENCE_ENGINE=onnxruntime uv run yarf --platform Mir <path-to-test-suite>
+```
+
+The variable accepts `openvino` or `onnxruntime`. A suite can also choose the
+engine for RapidOCR with the `engine` argument of `Set Ocr Method`:
+
+```robotframework
+Set Ocr Method    rapidocr    engine=onnxruntime
+```
+
+The YARF snap includes OpenVINO only.
+
 ## Debug failing tests
 
 When developing tests, you will often need more feedback than the command line gives you. `yarf` will output

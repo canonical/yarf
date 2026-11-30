@@ -8,20 +8,20 @@ from pathlib import Path
 from typing import ClassVar, Self
 
 import numpy as np
-import onnxruntime as ort
 import rapidfuzz
 from PIL import Image
-from rapidocr import RapidOCR
+from rapidocr import EngineType, RapidOCR
 from robot.api import logger
 from robot.libraries.BuiltIn import BuiltIn
 
+from yarf.lib.inference import (
+    InferenceEngine,
+    get_inference_engine,
+    import_onnxruntime,
+)
 from yarf.rf_libraries.libraries.geometry.quad import Quad
 from yarf.vendor.RPA.core.geometry import Region
 from yarf.vendor.RPA.recognition.utils import to_image
-
-# Cover the legacy Windows telemetry provider. The 1DS provider is disabled
-# before this import by yarf.__init__.
-ort.disable_telemetry_events()
 
 
 @dataclass
@@ -49,7 +49,12 @@ class OCRResult:
 class RapidOCRReader:
     """
     Class implementing OCR reading using RapidOCR following RPA.recognition.
-    This class is a singleton to avoid loading the model multiple times.
+    There is one instance per inference engine to avoid loading the models
+    multiple times.
+
+    Args:
+        engine: Inference engine name. If empty, the `YARF_INFERENCE_ENGINE`
+          environment variable is used, falling back to OpenVINO.
 
     Attributes:
         DEFAULT_SIMILARITY_THRESHOLD: Minimum similarity percentage (0-100) for
@@ -61,30 +66,44 @@ class RapidOCRReader:
           threshold, the match is discarded.
           Set ${OCR_CONFIDENCE_THRESHOLD} to override.
         SIMILARITY_LOG_THRESHOLD: Minimum similarity to log rejected matches.
-        instance: Cached singleton instance.
+        instances: Cached instance for each inference engine.
+        engine: Inference engine running the OCR models.
     """
 
     DEFAULT_SIMILARITY_THRESHOLD: float = 80.0
     DEFAULT_CONFIDENCE_THRESHOLD: float = 70.0
     SIMILARITY_LOG_THRESHOLD: float = 80.0
-    instance: ClassVar[Self | None] = None
+    instances: ClassVar[dict[InferenceEngine, Self]] = {}
+    engine: InferenceEngine
 
     @staticmethod
     def _validate_threshold(name: str, value: float) -> None:
         if not 0 <= value <= 100:
             BuiltIn().fail(f"{name} must be between 0 and 100, got {value}")
 
-    def __new__(cls) -> Self:
-        if cls.instance is None:
-            print("Creating RapidOCR instance")
-            cls.instance = super().__new__(cls)
+    def __new__(cls, engine: str | None = None) -> Self:
+        resolved = get_inference_engine(engine)
+        if resolved not in cls.instances:
+            print(f"Creating RapidOCR instance using {resolved}")
+            instance = super().__new__(cls)
+            instance.engine = resolved
+            cls.instances[resolved] = instance
         print("Returning RapidOCR instance")
-        return cls.instance
+        return cls.instances[resolved]
 
-    def __init__(self) -> None:
+    def __init__(self, engine: str | None = None) -> None:
         if hasattr(self, "reader"):
             return
-        self.reader = RapidOCR()
+        if self.engine is InferenceEngine.ONNXRUNTIME:
+            import_onnxruntime()
+        engine_type = EngineType(self.engine.value)
+        self.reader = RapidOCR(
+            params={
+                "Det.engine_type": engine_type,
+                "Cls.engine_type": engine_type,
+                "Rec.engine_type": engine_type,
+            }
+        )
 
     def read(self, image: Image.Image | Path) -> str:
         """

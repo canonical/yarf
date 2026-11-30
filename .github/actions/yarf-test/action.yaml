@@ -49,6 +49,12 @@ inputs:
       already have the source checked out.
     required: false
     default: ""
+  yarf-extras:
+    description: >-
+      Comma-separated optional YARF extras to install, for example
+      `onnxruntime` to run YARF's models on ONNX Runtime.
+    required: false
+    default: ""
   yarf-args:
     description: Extra yarf options placed before the test path (e.g. --output-format).
     required: false
@@ -103,6 +109,7 @@ runs:
         TEST_PATH: ${{ inputs.test-path }}
         DISPLAY_SIZE: ${{ inputs.display-size }}
         UPLOAD_ARTIFACT: ${{ inputs.upload-artifact }}
+        YARF_EXTRAS: ${{ inputs.yarf-extras }}
       run: bash "${GITHUB_ACTION_PATH}/scripts/validate-inputs.sh"
 
     - name: Install workflow dependencies
@@ -117,6 +124,7 @@ runs:
         # which only happens for the yarf-path workflows in this repository.
         YARF_REF: ${{ inputs.yarf-ref || github.action_ref }}
         YARF_REPOSITORY: ${{ github.action_repository }}
+        YARF_EXTRAS: ${{ inputs.yarf-extras }}
       run: bash "${GITHUB_ACTION_PATH}/scripts/install-yarf.sh"
 
     - name: Start platform

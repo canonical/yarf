@@ -17,6 +17,7 @@
 #   TEST_PATH                  Path to the YARF test suite to run.
 #   DISPLAY_SIZE               Virtual output resolution for the stock platform.
 #   UPLOAD_ARTIFACT            Whether to upload the YARF output dir.
+#   YARF_EXTRAS                Comma-separated optional YARF extras.
 #   GITHUB_ENV                 File used to export variables to later steps.
 set -euo pipefail
 
@@ -65,6 +66,10 @@ true | false) ;;
   errors+=("upload-artifact '${UPLOAD_ARTIFACT:-}' is invalid (expected true or false)")
   ;;
 esac
+
+if ! [[ "${YARF_EXTRAS:-}" =~ ^([a-z0-9-]+(,[a-z0-9-]+)*)?$ ]]; then
+  errors+=("yarf-extras '${YARF_EXTRAS:-}' is invalid (expected comma-separated extra names)")
+fi
 
 if [ "${#errors[@]}" -gt 0 ]; then
   for error in "${errors[@]}"; do

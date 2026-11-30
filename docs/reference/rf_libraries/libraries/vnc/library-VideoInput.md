@@ -396,18 +396,20 @@ None
 
 #### Raises
 
-- `ValueError`: If the specified method is not supported.
+- `ValueError`: If the method or engine is not supported, or an engine is given with Tesseract.
 
 #### Positional and named arguments
 
-| Name   | Type   | Default Value | Kind                | Required | Documentation                                        |
-| ------ | ------ | ------------- | ------------------- | -------- | ---------------------------------------------------- |
-| method | string | rapidocr      | POSITIONAL_OR_NAMED | No       | OCR method to use. Either "rapidocr" or "tesseract". |
+| Name   | Type   | Default Value | Kind                | Required | Documentation                                                                                                                                                                                               |
+| ------ | ------ | ------------- | ------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| method | string | rapidocr      | POSITIONAL_OR_NAMED | No       | OCR method to use. Either "rapidocr" or "tesseract".                                                                                                                                                        |
+| engine | None   | None          | POSITIONAL_OR_NAMED | No       | Inference engine for RapidOCR. Either "openvino" or "onnxruntime", which needs the yarf[onnxruntime] extra. If not set, the YARF_INFERENCE_ENGINE environment variable is used, falling back to "openvino". |
 
 #### Example
 
 ```robotframework
 Set Ocr Method    tesseract
+Set Ocr Method    rapidocr    engine=onnxruntime
 ```
 
 <hr style="border:1px solid grey">

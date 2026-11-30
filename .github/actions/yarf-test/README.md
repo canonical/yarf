@@ -127,6 +127,7 @@ accepted in any casing.
 | `launch-command`            | no           | `""`          | Command to start the app/OS under test, just before running YARF. Leave empty when the suite starts the app itself. |
 | `yarf-ref`                  | no           | action's ref  | Git ref (branch/tag/SHA) to build and install YARF from.                                                            |
 | `yarf-path`                 | no           | `""`          | Path to a YARF source tree to install instead of fetching one. Takes priority over `yarf-ref`.                      |
+| `yarf-extras`               | no           | `""`          | Comma-separated optional YARF extras to install (e.g. `onnxruntime`).                                               |
 | `yarf-args`                 | no           | `""`          | Extra yarf options placed before the test path (e.g. `--output-format TestSubmissionSchema`).                       |
 | `robotframework-args`       | no           | `""`          | Extra args appended after `--` to the yarf invocation (e.g. `--suite foo`).                                         |
 | `yarf-command-suffix`       | no           | `""`          | Shell text appended to the yarf invocation (e.g. `2> ~/wayland.trace`). Evaluated by bash.                          |

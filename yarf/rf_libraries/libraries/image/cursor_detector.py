@@ -8,15 +8,12 @@ from pathlib import Path
 from typing import ClassVar, Self
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image
 
+from yarf.lib.inference import OnnxModel, get_inference_engine
 from yarf.rf_libraries.variables.video_input_vars import (
     DEFAULT_CURSOR_DETECTION_CONFIDENCE,
 )
-
-# This additionally disables the platform telemetry provider used by Windows.
-ort.disable_telemetry_events()
 
 # Note: The model is trained to detect three cursor types: regular arrow,
 # hand pointer, and text I-beam. At the moment, the model is only reliable for
@@ -63,7 +60,8 @@ class CursorDetector:
     """
     Detects cursor position in images using a YOLO ONNX model.
 
-    Singleton to avoid loading the model multiple times.
+    Singleton to avoid loading the model multiple times. The model runs on
+    the engine selected by the `YARF_INFERENCE_ENGINE` environment variable.
 
     Attributes:
         instance: Cached singleton instance.
@@ -77,14 +75,13 @@ class CursorDetector:
         return cls.instance
 
     def __init__(self) -> None:
-        if hasattr(self, "_session"):
+        if hasattr(self, "_model"):
             return
-        self._session = ort.InferenceSession(str(_MODEL_PATH))
-        self._input_name = self._session.get_inputs()[0].name
-        shape = self._session.get_inputs()[0].shape
+        self._model = OnnxModel(_MODEL_PATH, get_inference_engine())
+        shape = self._model.input_shape
         # Shape is [batch, channels, height, width] — fall back if dynamic
-        self._input_h = shape[2] if isinstance(shape[2], int) else 640
-        self._input_w = shape[3] if isinstance(shape[3], int) else 640
+        self._input_h = shape[2] or 640
+        self._input_w = shape[3] or 640
 
     def detect(
         self,
@@ -103,10 +100,8 @@ class CursorDetector:
         """
         orig_w, orig_h = image.size
         blob = self._preprocess(image)
-        outputs = self._session.run(None, {self._input_name: blob})
-        return self._postprocess(
-            outputs[0], orig_w, orig_h, confidence_threshold
-        )
+        output = self._model.run(blob)
+        return self._postprocess(output, orig_w, orig_h, confidence_threshold)
 
     def _preprocess(self, image: Image.Image) -> np.ndarray:
         """

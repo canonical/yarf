@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from yarf.lib.inference import INFERENCE_ENGINE_ENV, InferenceEngine
 from yarf.rf_libraries.libraries.image.cursor_detector import (
     CursorDetection,
     CursorType,
@@ -20,12 +21,9 @@ def reset_singleton():
     cd.CursorDetector.instance = None
 
 
-def _make_mock_session(input_h=640, input_w=640):
+def _make_mock_model(input_h=640, input_w=640):
     session = MagicMock()
-    mock_input = MagicMock()
-    mock_input.name = "images"
-    mock_input.shape = [1, 3, input_h, input_w]
-    session.get_inputs.return_value = [mock_input]
+    session.input_shape = [1, 3, input_h, input_w]
     return session
 
 
@@ -62,12 +60,10 @@ def _cxn(rows):
     return np.array([rows], dtype=np.float32).transpose(0, 2, 1)
 
 
-@patch(
-    "yarf.rf_libraries.libraries.image.cursor_detector.ort.InferenceSession"
-)
+@patch("yarf.rf_libraries.libraries.image.cursor_detector.OnnxModel")
 class TestCursorDetectorInit:
     def test_singleton_returns_same_instance(self, mock_cls):
-        mock_cls.return_value = _make_mock_session()
+        mock_cls.return_value = _make_mock_model()
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -75,7 +71,7 @@ class TestCursorDetectorInit:
         assert CursorDetector() is CursorDetector()
 
     def test_session_loaded_once(self, mock_cls):
-        mock_cls.return_value = _make_mock_session()
+        mock_cls.return_value = _make_mock_model()
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -84,8 +80,21 @@ class TestCursorDetectorInit:
         CursorDetector()
         mock_cls.assert_called_once()
 
+    def test_uses_engine_from_environment(self, mock_cls, monkeypatch):
+        mock_cls.return_value = _make_mock_model()
+        monkeypatch.setenv(INFERENCE_ENGINE_ENV, "onnxruntime")
+        from yarf.rf_libraries.libraries.image.cursor_detector import (
+            _MODEL_PATH,
+            CursorDetector,
+        )
+
+        CursorDetector()
+        mock_cls.assert_called_once_with(
+            _MODEL_PATH, InferenceEngine.ONNXRUNTIME
+        )
+
     def test_reads_input_shape_from_model(self, mock_cls):
-        mock_cls.return_value = _make_mock_session(input_h=320, input_w=416)
+        mock_cls.return_value = _make_mock_model(input_h=320, input_w=416)
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -96,10 +105,7 @@ class TestCursorDetectorInit:
 
     def test_falls_back_to_640_for_dynamic_dims(self, mock_cls):
         session = MagicMock()
-        mock_input = MagicMock()
-        mock_input.name = "images"
-        mock_input.shape = [1, 3, "dyn_h", "dyn_w"]
-        session.get_inputs.return_value = [mock_input]
+        session.input_shape = [1, 3, None, None]
         mock_cls.return_value = session
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
@@ -110,12 +116,10 @@ class TestCursorDetectorInit:
         assert d._input_w == 640
 
 
-@patch(
-    "yarf.rf_libraries.libraries.image.cursor_detector.ort.InferenceSession"
-)
+@patch("yarf.rf_libraries.libraries.image.cursor_detector.OnnxModel")
 class TestPreprocess:
     def test_output_shape_is_nchw(self, mock_cls):
-        mock_cls.return_value = _make_mock_session(input_h=320, input_w=416)
+        mock_cls.return_value = _make_mock_model(input_h=320, input_w=416)
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -124,7 +128,7 @@ class TestPreprocess:
         assert blob.shape == (1, 3, 320, 416)
 
     def test_output_is_float32_normalized(self, mock_cls):
-        mock_cls.return_value = _make_mock_session()
+        mock_cls.return_value = _make_mock_model()
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -137,7 +141,7 @@ class TestPreprocess:
         assert blob.min() >= 0.0
 
     def test_converts_rgba_to_rgb(self, mock_cls):
-        mock_cls.return_value = _make_mock_session()
+        mock_cls.return_value = _make_mock_model()
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -148,12 +152,10 @@ class TestPreprocess:
         assert blob.shape[1] == 3
 
 
-@patch(
-    "yarf.rf_libraries.libraries.image.cursor_detector.ort.InferenceSession"
-)
+@patch("yarf.rf_libraries.libraries.image.cursor_detector.OnnxModel")
 class TestPostprocess:
     def _detector(self, mock_cls, input_h=640, input_w=640):
-        mock_cls.return_value = _make_mock_session(input_h, input_w)
+        mock_cls.return_value = _make_mock_model(input_h, input_w)
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
         )
@@ -255,13 +257,11 @@ class TestPostprocess:
         assert hasattr(result, "cursor_type")
 
 
-@patch(
-    "yarf.rf_libraries.libraries.image.cursor_detector.ort.InferenceSession"
-)
+@patch("yarf.rf_libraries.libraries.image.cursor_detector.OnnxModel")
 class TestDetect:
     def test_detect_returns_none_when_not_found(self, mock_cls):
-        session = _make_mock_session()
-        session.run.return_value = [_nxc(_low_conf_rows(10))]
+        session = _make_mock_model()
+        session.run.return_value = _nxc(_low_conf_rows(10))
         mock_cls.return_value = session
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
@@ -275,10 +275,10 @@ class TestDetect:
         )
 
     def test_detect_returns_cursor_detection_when_found(self, mock_cls):
-        session = _make_mock_session(input_h=640, input_w=640)
+        session = _make_mock_model(input_h=640, input_w=640)
         rows = _low_conf_rows(10, cls=0)
         rows[4] = _row(100, 200, 110, 220, 0.9, cls=0)
-        session.run.return_value = [_nxc(rows)]
+        session.run.return_value = _nxc(rows)
         mock_cls.return_value = session
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
@@ -293,11 +293,11 @@ class TestDetect:
         assert result.y == pytest.approx(202.0)
 
     def test_detect_hand_cursor(self, mock_cls):
-        session = _make_mock_session(input_h=640, input_w=640)
+        session = _make_mock_model(input_h=640, input_w=640)
         cls_id = int(CursorType.HAND)
         rows = _low_conf_rows(10, cls=cls_id)
         rows[0] = _row(100, 200, 110, 220, 0.9, cls=cls_id)
-        session.run.return_value = [_nxc(rows)]
+        session.run.return_value = _nxc(rows)
         mock_cls.return_value = session
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,
@@ -310,11 +310,11 @@ class TestDetect:
         assert result.y == pytest.approx(202.0)
 
     def test_detect_text_cursor(self, mock_cls):
-        session = _make_mock_session(input_h=640, input_w=640)
+        session = _make_mock_model(input_h=640, input_w=640)
         cls_id = int(CursorType.TEXT)
         rows = _low_conf_rows(10, cls=cls_id)
         rows[0] = _row(100, 200, 110, 220, 0.9, cls=cls_id)
-        session.run.return_value = [_nxc(rows)]
+        session.run.return_value = _nxc(rows)
         mock_cls.return_value = session
         from yarf.rf_libraries.libraries.image.cursor_detector import (
             CursorDetector,

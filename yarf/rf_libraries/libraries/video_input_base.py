@@ -117,22 +117,32 @@ class VideoInputBase(ABC):
                     self._log_video(video_path)
 
     @keyword
-    def set_ocr_method(self, method: str = "rapidocr") -> None:
+    def set_ocr_method(
+        self, method: str = "rapidocr", engine: str | None = None
+    ) -> None:
         """
         Set the OCR method to use.
 
         Args:
             method: OCR method to use. Either "rapidocr" or "tesseract".
+            engine: Inference engine for RapidOCR. Either "openvino" or
+              "onnxruntime", which needs the yarf[onnxruntime] extra. If not
+              set, the YARF_INFERENCE_ENGINE environment variable is used,
+              falling back to "openvino".
 
         Raises:
-            ValueError: If the specified method is not supported.
+            ValueError: If the method or engine is not supported, or an
+              engine is given with Tesseract.
 
         Example:
             | Set Ocr Method    tesseract
+            | Set Ocr Method    rapidocr    engine=onnxruntime
         """
         if method == "rapidocr":
-            self.ocr = RapidOCRReader()
+            self.ocr = RapidOCRReader(engine)
         elif method == "tesseract":
+            if engine:
+                raise ValueError("Only RapidOCR supports an inference engine")
             self.ocr = tesseract
         else:
             raise ValueError(f"Unknown OCR method: {method}")

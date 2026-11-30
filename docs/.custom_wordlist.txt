@@ -12,6 +12,8 @@ LLM
 msg
 Ocr
 Ollama
+onnxruntime
+openvino
 Qwen
 rapidocr
 screencopy

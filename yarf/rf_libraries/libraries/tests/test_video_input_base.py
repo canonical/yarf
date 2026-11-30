@@ -474,6 +474,27 @@ class TestVideoInputBase:
         with pytest.raises(ValueError):
             stub_videoinput.set_ocr_method("unknown")
 
+    def test_set_ocr_method_with_engine(self, stub_videoinput):
+        """
+        Test the RapidOCR inference engine can be chosen.
+        """
+        with patch(
+            "yarf.rf_libraries.libraries.video_input_base.RapidOCRReader"
+        ) as mock_reader:
+            stub_videoinput.set_ocr_method("rapidocr", engine="onnxruntime")
+
+        mock_reader.assert_called_once_with("onnxruntime")
+        assert stub_videoinput.ocr is mock_reader.return_value
+
+    def test_set_ocr_method_rejects_engine_for_tesseract(
+        self, stub_videoinput
+    ):
+        """
+        Test an inference engine is rejected for Tesseract.
+        """
+        with pytest.raises(ValueError, match="Only RapidOCR"):
+            stub_videoinput.set_ocr_method("tesseract", engine="openvino")
+
     @pytest.mark.asyncio
     async def test_read_text(self, stub_videoinput):
         """

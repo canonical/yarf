@@ -14,6 +14,7 @@
 #   YARF_PATH        Path to a YARF source tree; takes priority over YARF_REF.
 #   YARF_REF         Git ref (branch/tag/SHA) to build YARF from (default: main).
 #   YARF_REPOSITORY  Repository to fetch YARF from (default: canonical/yarf).
+#   YARF_EXTRAS      Comma-separated optional YARF extras to install.
 #   RUNNER_TEMP      Directory the venv and the checkout are created in.
 #   GITHUB_ENV       File used to export variables to later steps.
 #   GITHUB_PATH      File used to extend PATH for later steps.
@@ -22,6 +23,7 @@ set -euo pipefail
 YARF_PATH="${YARF_PATH:-}"
 YARF_REF="${YARF_REF:-}"
 YARF_REPOSITORY="${YARF_REPOSITORY:-canonical/yarf}"
+YARF_EXTRAS="${YARF_EXTRAS:-}"
 output_dir="${TMPDIR:-/tmp}/yarf-outdir"
 venv="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/yarf-venv"
 src="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/yarf-src"
@@ -62,14 +64,25 @@ else
   git -C "${src}" lfs pull --include="yarf/**"
 fi
 
+package="${src}"
+extra_args=()
+if [ -n "${YARF_EXTRAS}" ]; then
+  package="${src}[${YARF_EXTRAS}]"
+  IFS=, read -ra extras <<< "${YARF_EXTRAS}"
+  for extra in "${extras[@]}"; do
+    extra_args+=(--extra "${extra}")
+  done
+fi
+
 # Install the locked dependency set when the source tree ships a lock file, so
 # a run is reproducible rather than resolving to whatever is latest.
 if [ -f "${src}/uv.lock" ]; then
   requirements="$(mktemp)"
-  uv export --frozen --no-dev --no-emit-project --project "${src}" -o "${requirements}"
-  uv pip install --python "${venv}/bin/python" -r "${requirements}" "${src}"
+  uv export --frozen --no-dev --no-emit-project "${extra_args[@]}" \
+    --project "${src}" -o "${requirements}"
+  uv pip install --python "${venv}/bin/python" -r "${requirements}" "${package}"
 else
-  uv pip install --python "${venv}/bin/python" "${src}"
+  uv pip install --python "${venv}/bin/python" "${package}"
 fi
 
 {
