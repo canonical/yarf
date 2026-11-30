@@ -56,8 +56,8 @@ Test Rapid Ocr Text Keywords
     [Documentation]    Runs the text keyword tests with RapidOCR. Pass
     ...    engine=<name> to choose the inference engine, or nothing for the
     ...    default.
-    [Arguments]             @{engine}
-    Set Ocr Method          rapidocr                @{engine}
+    [Arguments]             &{options}
+    Set Ocr Method          rapidocr                &{options}
     Test Keyword Read Text
     Test Keyword Get Text Position
     Test Keyword Get Position Of Target String
