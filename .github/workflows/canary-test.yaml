@@ -167,6 +167,8 @@ jobs:
             launch-command: dbus-run-session -- gnome-calculator
           - suite: video_text_test
             launch-command: dbus-run-session -- eog -f tests/keyword_suite/text/text.png
+            # The snap ships OpenVINO only.
+            robot-args: --exclude onnxruntime
           - suite: video_cursor_test
           - suite: video_video_test
             setup-command: >-

@@ -21,17 +21,14 @@ ${REGEX}                    ([A-W]{2}[0-9O]{3}[a-z]{2})
 
 
 *** Test Cases ***
-Test Text Keywords with Rapid Ocr
+Test Text Keywords with Rapid Ocr(OpenVino)
     [Tags]                  yarf:certification_status: blocker
-    Set Ocr Method          rapidocr
-    Test Keyword Read Text
-    Test Keyword Get Text Position
-    Test Keyword Get Position Of Target String
-    Test Keyword Find Text
-    Test Keyword Match Text
-    Test Keyword Get Highlighted Text
-    Test Keyword Is Highlighted Text
-    Test Keyword Text Threshold Overrides
+    Test Rapid Ocr Text Keywords                    openvino
+
+# Needs the yarf[onnxruntime] extra, which the snap does not ship.
+Test Text Keywords with Rapid Ocr(ONNXRuntime)
+    [Tags]                  yarf:certification_status: blocker              onnxruntime
+    Test Rapid Ocr Text Keywords                    onnxruntime
 
 Test Text Keywords with Tesseract
     [Tags]                  yarf:certification_status: blocker
@@ -53,6 +50,20 @@ Test Set Ocr Method with Invalid Method
 
 
 *** Keywords ***
+Test Rapid Ocr Text Keywords
+    [Documentation]    Runs the text keyword tests with RapidOCR on the given
+    ...    inference engine.
+    [Arguments]             ${engine}
+    Set Ocr Method          rapidocr                engine=${engine}
+    Test Keyword Read Text
+    Test Keyword Get Text Position
+    Test Keyword Get Position Of Target String
+    Test Keyword Find Text
+    Test Keyword Match Text
+    Test Keyword Get Highlighted Text
+    Test Keyword Is Highlighted Text
+    Test Keyword Text Threshold Overrides
+
 Open Text Image
     [Documentation]    Opens the image used for text tests and waits for it
     ...    to be displayed.

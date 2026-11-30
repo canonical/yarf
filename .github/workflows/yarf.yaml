@@ -154,12 +154,9 @@ jobs:
       matrix:
         include:
           - suite: video_image_test
+          # Also runs RapidOCR on ONNX Runtime, besides the default OpenVINO.
           - suite: video_text_test
-          # The other suites run on the default OpenVINO engine.
-          - suite: video_text_test_onnxruntime
-            robot-suite: video_text_test
             yarf-extras: onnxruntime
-            inference-engine: onnxruntime
           - suite: video_cursor_test
           - suite: video_video_test
           # The HID suites assert on the Wayland trace YARF's stderr produces.
@@ -179,7 +176,6 @@ jobs:
     env:
       KEYWORDS_LISTENER_PATH: .github/scripts/yarf/keywords_listener.py
       WAYLAND_DEBUG: ${{ matrix.wayland-debug }}
-      YARF_INFERENCE_ENGINE: ${{ matrix.inference-engine }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
