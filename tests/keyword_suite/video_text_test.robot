@@ -21,14 +21,16 @@ ${REGEX}                    ([A-W]{2}[0-9O]{3}[a-z]{2})
 
 
 *** Test Cases ***
+# Uses the default engine, OpenVINO, so the canary can run it on snaps
+# released before the engine argument existed.
 Test Text Keywords with Rapid Ocr(OpenVino)
     [Tags]                  yarf:certification_status: blocker
-    Test Rapid Ocr Text Keywords                    openvino
+    Test Rapid Ocr Text Keywords
 
 # Needs the yarf[onnxruntime] extra, which the snap does not ship.
 Test Text Keywords with Rapid Ocr(ONNXRuntime)
     [Tags]                  yarf:certification_status: blocker              onnxruntime
-    Test Rapid Ocr Text Keywords                    onnxruntime
+    Test Rapid Ocr Text Keywords                    engine=onnxruntime
 
 Test Text Keywords with Tesseract
     [Tags]                  yarf:certification_status: blocker
@@ -51,10 +53,11 @@ Test Set Ocr Method with Invalid Method
 
 *** Keywords ***
 Test Rapid Ocr Text Keywords
-    [Documentation]    Runs the text keyword tests with RapidOCR on the given
-    ...    inference engine.
-    [Arguments]             ${engine}
-    Set Ocr Method          rapidocr                engine=${engine}
+    [Documentation]    Runs the text keyword tests with RapidOCR. Pass
+    ...    engine=<name> to choose the inference engine, or nothing for the
+    ...    default.
+    [Arguments]             @{engine}
+    Set Ocr Method          rapidocr                @{engine}
     Test Keyword Read Text
     Test Keyword Get Text Position
     Test Keyword Get Position Of Target String
@@ -217,8 +220,8 @@ Test Keyword Text Threshold Overrides
     ...                     ${REGEX_REGION.top}
     ...                     ${REGEX_REGION.right}
     ...                     ${REGEX_REGION.bottom}
-    Set Suite Variable      \${OCR_SIMILARITY_THRESHOLD}                    not_a_number
-    Set Suite Variable      \${OCR_CONFIDENCE_THRESHOLD}                    not_a_number
+    Set Test Variable       \${OCR_SIMILARITY_THRESHOLD}                    not_a_number
+    Set Test Variable       \${OCR_CONFIDENCE_THRESHOLD}                    not_a_number
     ${matched_text}=        Find Text
     ...                     AB123cd
     ...                     region=${REGEX_REGION}
