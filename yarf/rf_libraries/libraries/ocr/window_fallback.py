@@ -32,10 +32,14 @@ class WindowSearchState:
     Attributes:
         deadline: Monotonic time after which no more windows are searched.
         logged: Whether the debug image of the windows was already logged.
+        polled: Whether a poll already searched the windows.
+        window_seconds: Longest time a single window search took.
     """
 
     deadline: float
     logged: bool = False
+    polled: bool = False
+    window_seconds: float = 0.0
 
 
 def window_fallback_enabled() -> bool:
@@ -133,7 +137,7 @@ def search_windows(
         text: Text being searched for, used for logging.
         image: Full image in which to find windows.
         region: Region searched before the fallback, if any.
-        search: Regional search callback, including any color filtering.
+        search: Regional search callback.
         search_state: Match Text deadline and debug-logging state.
 
     Returns:
@@ -144,20 +148,32 @@ def search_windows(
 
     image = to_image(image)
 
-    def past_deadline() -> bool:
+    def out_of_time() -> bool:
+        # The first poll searches every window, as Find Text does, so a
+        # short timeout still gets the fallback. Later polls skip a window
+        # that would likely end after the deadline.
         return (
             search_state is not None
-            and time.monotonic() >= search_state.deadline
+            and search_state.polled
+            and time.monotonic() + search_state.window_seconds
+            >= search_state.deadline
         )
 
     matched_text_regions: list[dict] = []
     for window in find_window_regions(image, region, search_state):
-        if past_deadline():
+        if out_of_time():
             logger.info(
                 f"Stopped searching windows for '{text}' at the timeout"
             )
             break
-        matched_text_regions.extend(search(window, past_deadline))
+        started = time.monotonic()
+        matched_text_regions.extend(search(window, out_of_time))
+        if search_state is not None:
+            search_state.window_seconds = max(
+                search_state.window_seconds, time.monotonic() - started
+            )
+    if search_state is not None:
+        search_state.polled = True
 
     matched_text_regions = _drop_duplicate_matches(matched_text_regions)
     if matched_text_regions:

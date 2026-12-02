@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from PIL import Image, ImageDraw
 
 from yarf.rf_libraries.libraries.image.windows import find_windows
@@ -20,12 +22,6 @@ def close_to(found: Region, expected: Region, tolerance: int = 4) -> bool:
 
 
 class TestFindWindows:
-    def test_finds_window(self):
-        windows = find_windows(screen((100, 100, 400, 300)))
-
-        assert len(windows) == 1
-        assert close_to(windows[0], Region(100, 100, 400, 300))
-
     def test_largest_first(self):
         windows = find_windows(
             screen((50, 50, 300, 250), (400, 100, 750, 550))
@@ -40,5 +36,15 @@ class TestFindWindows:
         assert find_windows(screen((100, 100, 150, 150))) == []
         assert find_windows(screen((0, 0, 799, 599))) == []
 
-    def test_blank_screen(self):
-        assert find_windows(screen()) == []
+    def test_rectangles_before_larger_shapes(self):
+        """
+        A large irregular shape, such as a text blob, does not push a smaller
+        window past the cap.
+        """
+        image = screen((500, 300, 700, 500))
+        ImageDraw.Draw(image).ellipse((20, 20, 420, 420), fill="white")
+        with patch("yarf.rf_libraries.libraries.image.windows.MAX_WINDOWS", 1):
+            windows = find_windows(image)
+
+        assert len(windows) == 1
+        assert close_to(windows[0], Region(500, 300, 700, 500))

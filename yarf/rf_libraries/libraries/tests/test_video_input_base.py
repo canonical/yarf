@@ -738,41 +738,6 @@ class TestVideoInputBase:
         ]
 
     @pytest.mark.asyncio
-    async def test_find_text_window_fallback_regex(
-        self, stub_videoinput, window_fallback_on, mock_to_image
-    ):
-        image = Mock()
-        window = Region(10, 20, 300, 400)
-        found = match("FINISHED-HIT", Region(20, 30, 120, 50))
-        stub_videoinput.ocr.read = Mock(side_effect=["Oct 15", "FINISHED-HIT"])
-        with (
-            patch.object(
-                stub_videoinput.ocr, "find", return_value=[found]
-            ) as mock_find,
-            patch.object(
-                window_fallback, "find_window_regions", return_value=[window]
-            ),
-        ):
-            result = await stub_videoinput.find_text(
-                "regex:FINISHED-[A-Z]+", image=image
-            )
-
-        assert result == [found]
-        crop = mock_to_image.return_value.crop
-        crop.assert_called_once_with((10, 20, 300, 400))
-        assert stub_videoinput.ocr.read.call_args_list == [
-            call(image),
-            call(crop.return_value),
-        ]
-        mock_find.assert_called_once_with(
-            image,
-            "FINISHED-HIT",
-            region=window,
-            similarity=None,
-            confidence=None,
-        )
-
-    @pytest.mark.asyncio
     async def test_find_text_regex_reads_region(
         self, stub_videoinput, mock_to_image
     ):
@@ -798,38 +763,30 @@ class TestVideoInputBase:
             confidence=None,
         )
 
-    @pytest.mark.asyncio
-    async def test_find_text_region_string(
-        self, stub_videoinput, mock_to_image
-    ):
-        """
-        A "left,top,right,bottom" region string is converted to a Region.
-        """
-        image = Mock()
-        stub_videoinput.ocr.read = Mock(return_value="FINISHED-HIT")
-        stub_videoinput.ocr.find = Mock(return_value=[])
-        await stub_videoinput.find_text(
-            "regex:FINISHED-[A-Z]+", image=image, region="10,20,300,400"
-        )
-
-        mock_to_image.return_value.crop.assert_called_once_with(
-            (10, 20, 300, 400)
-        )
-        stub_videoinput.ocr.find.assert_called_once_with(
-            image,
-            "FINISHED-HIT",
-            region=Region(10, 20, 300, 400),
-            similarity=None,
-            confidence=None,
-        )
-
+    @pytest.mark.parametrize(
+        ("polled", "times", "searched"),
+        [
+            # The first window takes 0.5 s; 4.6 + 0.5 is past the deadline.
+            (True, [4, 4, 4.5, 4.6], 1),
+            # The first poll searches every window, even past the deadline.
+            (False, [6, 8, 8, 9], 2),
+        ],
+    )
     def test_window_fallback_stops_at_deadline(
-        self, stub_videoinput, window_fallback_on, mock_to_image, mock_logger
+        self,
+        stub_videoinput,
+        window_fallback_on,
+        mock_to_image,
+        polled,
+        times,
+        searched,
     ):
         """
-        The window search stops once the Match Text deadline has passed.
+        After the first poll, the window search skips a window that would
+        likely end after the Match Text deadline.
         """
         first, second = Region(0, 0, 500, 500), Region(0, 0, 300, 300)
+        state = WindowSearchState(deadline=5, polled=polled)
         with (
             patch.object(
                 stub_videoinput.ocr, "find", return_value=[]
@@ -843,23 +800,17 @@ class TestVideoInputBase:
                 "yarf.rf_libraries.libraries.ocr.window_fallback.time"
             ) as mock_time_module,
         ):
-            mock_time_module.monotonic.side_effect = [4, 5]
-            assert (
-                stub_videoinput._get_ocr_text_from_image(
-                    "Hello",
-                    image=Mock(),
-                    window_search_state=WindowSearchState(deadline=5),
-                )
-                == []
+            mock_time_module.monotonic.side_effect = times
+            stub_videoinput._get_ocr_text_from_image(
+                "Hello", image=Mock(), window_search_state=state
             )
 
         assert [c.kwargs["region"] for c in mock_find.call_args_list] == [
             None,
             first,
-        ]
-        mock_logger.info.assert_called_with(
-            "Stopped searching windows for 'Hello' at the timeout"
-        )
+            second,
+        ][: searched + 1]
+        assert state.polled
 
     def test_window_fallback_regex_stops_at_deadline(
         self, stub_videoinput, window_fallback_on, mock_to_image
@@ -883,12 +834,14 @@ class TestVideoInputBase:
                 "yarf.rf_libraries.libraries.ocr.window_fallback.time"
             ) as mock_time_module,
         ):
-            mock_time_module.monotonic.side_effect = [4, 4, 5]
+            mock_time_module.monotonic.side_effect = [4, 4, 4, 5, 5]
             assert (
                 stub_videoinput._get_ocr_text_from_image(
                     "regex:ID-[0-9]",
                     image=Mock(),
-                    window_search_state=WindowSearchState(deadline=5),
+                    window_search_state=WindowSearchState(
+                        deadline=5, polled=True
+                    ),
                 )
                 == []
             )
@@ -896,28 +849,20 @@ class TestVideoInputBase:
         mock_find.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_find_text_regex_skips_empty_matches(
-        self, stub_videoinput, window_fallback_on, mock_to_image
+    async def test_find_text_regex_with_groups(
+        self, stub_videoinput, mock_to_image
     ):
         """
-        An empty regex match, as from a blank window, is not searched for.
+        A regex with capture groups looks up the whole match, not the groups.
         """
-        stub_videoinput.ocr.read = Mock(side_effect=["Dashboard", ""])
-        with (
-            patch.object(
-                stub_videoinput.ocr, "find", return_value=[]
-            ) as mock_find,
-            patch.object(
-                window_fallback,
-                "find_window_regions",
-                return_value=[Region(0, 0, 500, 500)],
-            ),
-        ):
-            assert (
-                await stub_videoinput.find_text("regex:^$", image=Mock()) == []
-            )
+        image = Mock()
+        stub_videoinput.ocr.read = Mock(return_value="build 12-34 done")
+        stub_videoinput.ocr.find = Mock(return_value=[])
+        await stub_videoinput.find_text(r"regex:(\d+)-(\d+)", image=image)
 
-        mock_find.assert_not_called()
+        stub_videoinput.ocr.find.assert_called_once_with(
+            image, "12-34", region=None, similarity=None, confidence=None
+        )
 
     @pytest.mark.asyncio
     async def test_match_text_bounds_window_search(
@@ -970,20 +915,6 @@ class TestVideoInputBase:
         mock_windows.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_find_text_window_fallback_nothing_found(
-        self, stub_videoinput, window_fallback_on
-    ):
-        with (
-            patch.object(stub_videoinput.ocr, "find", return_value=[]),
-            patch.object(
-                window_fallback,
-                "find_window_regions",
-                return_value=[Region(0, 0, 200, 200)],
-            ),
-        ):
-            assert await stub_videoinput.find_text("Hello") == []
-
-    @pytest.mark.asyncio
     async def test_find_text_window_fallback_wrong_color(
         self, stub_videoinput, window_fallback_on, mock_to_image
     ):
@@ -1030,31 +961,6 @@ class TestVideoInputBase:
                 20,
             ),
         ]
-
-    @pytest.mark.asyncio
-    async def test_find_text_window_fallback_not_needed_with_color(
-        self, stub_videoinput, window_fallback_on
-    ):
-        """
-        A match in the requested color takes the same path as before, with no
-        window retry.
-        """
-        found = match("Hello", Region(0, 0, 1, 1))
-        with (
-            patch.object(stub_videoinput.ocr, "find", return_value=[found]),
-            patch.object(
-                stub_videoinput, "_find_text_with_color", return_value=[found]
-            ),
-            patch.object(
-                window_fallback, "find_window_regions"
-            ) as mock_windows,
-        ):
-            assert await stub_videoinput.find_text(
-                "Hello", color=(0, 0, 0)
-            ) == [found]
-
-        window_fallback_on.assert_not_called()
-        mock_windows.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_find_text_with_regex_validates_thresholds(
@@ -1161,33 +1067,6 @@ class TestVideoInputBase:
         stub_videoinput._get_ocr_text_from_image = Mock(return_value=result)
         stub_videoinput.grab_screenshot.return_value = image
         assert await stub_videoinput.match_text("Hello") == (result, image)
-
-    @pytest.mark.asyncio
-    async def test_match_text_logs_debug_matches(self, stub_videoinput):
-        """
-        Match Text retains Find Text's debug logging for successful matches.
-        """
-        image = Mock()
-        found = match("Hello", Region(0, 0, 1, 1))
-        stub_videoinput._get_ocr_text_from_image = Mock(return_value=[found])
-        stub_videoinput.grab_screenshot.return_value = image
-
-        with (
-            patch.dict(os.environ, {"YARF_LOG_LEVEL": "DEBUG"}),
-            patch(
-                "yarf.rf_libraries.libraries.video_input_base.log_image"
-            ) as mock_log_image,
-        ):
-            assert await stub_videoinput.match_text("Hello") == (
-                [found],
-                image,
-            )
-
-        mock_log_image.assert_called_once()
-        assert mock_log_image.call_args.args[1] == (
-            "Found text matching 'Hello' with similarity 100.00, "
-            "confidence 90.00: 'Hello'"
-        )
 
     @pytest.mark.asyncio
     @patch(

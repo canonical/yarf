@@ -45,6 +45,11 @@ def _iou(a: Region, b: Region) -> float:
     return shared / (a.area + b.area - shared)
 
 
+def _is_rectangle(contour: np.ndarray) -> bool:
+    perimeter = cv2.arcLength(contour, True)
+    return len(cv2.approxPolyDP(contour, 0.02 * perimeter, True)) == 4
+
+
 def find_windows(image: Image.Image) -> list[Region]:
     """
     Propose window-like rectangles: large outlined areas, such as windows,
@@ -54,7 +59,9 @@ def find_windows(image: Image.Image) -> list[Region]:
         image: The image to search.
 
     Returns:
-        The proposed regions, largest first, without near-duplicates.
+        The proposed regions without near-duplicates: rectangular outlines
+        first, so that text blobs do not push a window past the cap, then
+        largest first.
     """
     gray = cv2.cvtColor(np.array(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
     edges = cv2.dilate(cv2.Canny(gray, 30, 90), np.ones((3, 3), np.uint8))
@@ -67,10 +74,16 @@ def find_windows(image: Image.Image) -> list[Region]:
     for contour in contours:
         left, top, width, height = cv2.boundingRect(contour)
         if min(width, height) >= MIN_WINDOW_SIDE and width * height < max_area:
-            candidates.append(Region.from_size(left, top, width, height))
+            candidates.append(
+                (
+                    _is_rectangle(contour),
+                    Region.from_size(left, top, width, height),
+                )
+            )
 
     windows: list[Region] = []
-    for candidate in sorted(candidates, key=lambda r: r.area, reverse=True):
+    candidates.sort(key=lambda c: (c[0], c[1].area), reverse=True)
+    for _, candidate in candidates:
         if all(_iou(candidate, kept) < DUPLICATE_IOU for kept in windows):
             windows.append(candidate)
     return windows[:MAX_WINDOWS]
