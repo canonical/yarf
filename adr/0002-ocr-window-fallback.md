@@ -19,9 +19,9 @@ for downloading models beyond those in the RapidOCR wheel, in CI or in the snap.
 ## Decision
 
 When a text search finds no match, YARF repeats the same search inside each
-window-like region of the screenshot. OpenCV's `findContours` identifies
-outlines whose bounding rectangles are candidate windows. In `Match Text`,
-the window search stops at the keyword's timeout.
+window-like region of the screenshot. YARF detects window outlines in the
+screenshot. In `Match Text`, the window search stops at the keyword's
+timeout, after the first check of the screen.
 
 The fallback sits outside the OCR engines, so it works the same for RapidOCR,
 Tesseract, and any engine added later.

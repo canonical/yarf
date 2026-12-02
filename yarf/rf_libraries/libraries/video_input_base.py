@@ -308,38 +308,45 @@ class VideoInputBase(ABC):
                 )
                 image_text = self.ocr.read(read_image)  # type: ignore[arg-type]
                 matches = []
-                for match_text in set(
-                    re.findall(rf"{text[len(regex_prefix) :]}", image_text)
-                ):
+                # Whole matches: findall would return capture groups.
+                for match_text in {
+                    m.group(0)
+                    for m in re.finditer(text[len(regex_prefix) :], image_text)
+                }:
                     # Each lookup is an OCR pass, so a window search stops at
                     # the Match Text timeout between lookups too.
                     if stop is not None and stop():
                         break
                     if match_text:
                         matches.extend(find_match(match_text, search_region))
-
-            if color is not None:
-                # Regions are in the coordinates of the full image.
-                matches = self._find_text_with_color(
-                    text,
-                    image,  # type: ignore[arg-type]
-                    matches,
-                    color,
-                    color_tolerance,  # type: ignore[arg-type]
-                )
             return matches
 
-        matched_text_regions = search(region)
+        def filter_color(matches: list[dict]) -> list[dict]:
+            if color is None:
+                return matches
+            # Regions are in the coordinates of the full image.
+            return self._find_text_with_color(
+                text,
+                image,  # type: ignore[arg-type]
+                matches,
+                color,
+                color_tolerance,  # type: ignore[arg-type]
+            )
+
+        matched_text_regions = filter_color(search(region))
         if matched_text_regions:
             return matched_text_regions
 
-        return window_fallback.search_windows(
+        # Filter the pooled window matches once, so the color logs are not
+        # repeated for every window.
+        window_matches = window_fallback.search_windows(
             text,
             image,  # type: ignore[arg-type]
             region,
             search,
             window_search_state,
         )
+        return filter_color(window_matches) if window_matches else []
 
     def _log_text_matches(
         self,
@@ -393,7 +400,8 @@ class VideoInputBase(ABC):
 
         When the text is not found, the search is repeated inside each window
         found on screen, which catches text that OCR misses on the whole
-        screen but makes a miss slower. With `color` set, matches in the
+        screen. A miss costs one more OCR pass per window, up to 12, so checks
+        that text is absent are slower. With `color` set, matches in the
         wrong color count as not found. Set ${OCR_WINDOW_FALLBACK} to False
         to turn this off.
 
@@ -703,8 +711,9 @@ class VideoInputBase(ABC):
 
         As in `Find Text`, a poll that misses the text searches again inside
         each window found on screen. This makes each such poll slower, so the
-        screen is checked less often, and the window search stops at the
-        timeout. Set ${OCR_WINDOW_FALLBACK} to False to turn this off.
+        screen is checked less often. The first poll searches every window;
+        later polls skip windows that would end after the timeout. Set
+        ${OCR_WINDOW_FALLBACK} to False to turn this off.
 
         Args:
             text: text or regex to match, use the format `regex:<regex-string>`
