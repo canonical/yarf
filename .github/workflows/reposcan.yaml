@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: read  # Required to check out repository code
       packages: read  # Fetch the reposcan tool image from GHCR
+      security-events: write  # Upload SARIF to the code-scanning pane
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -28,7 +29,7 @@ jobs:
       - name: Scan
         uses: canonical/reposcan@760e06d3db4a95bba2697fd586aa815975682428  # v0.2.1
         with:
-          code-scanning: false
+          code-scanning: true
           sbom: true
           # Report-only until the findings already on main are fixed
           fail-on: none
