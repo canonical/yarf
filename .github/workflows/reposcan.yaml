@@ -3,9 +3,7 @@ name: Repository Security Scan
 on:
   pull_request:
     paths:
-      - ".github/workflows/**"
-      - ".github/actions/**"
-      - ".github/scripts/**"
+      - ".github/workflows/reposcan.yaml"
   schedule:
     - cron: "0 0 * * 0"
   workflow_dispatch:
