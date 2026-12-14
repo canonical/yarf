@@ -39,7 +39,9 @@ jobs:
         persist-credentials: false
 
     - name: Build snap
-      uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+      uses: canonical/craft-actions/snapcraft/pack@e7516b4ca506445c62f75062dc688cc54640e6b4 # v1.1.1
+      with:
+        channel: stable
 
     - name: Smoke test snap
       run: |

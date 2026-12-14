@@ -128,9 +128,10 @@ jobs:
         run: bash .github/scripts/canary-test/pin-yarf-version.sh
 
       - name: Build yarf-example-plugin snap
-        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+        uses: canonical/craft-actions/snapcraft/pack@e7516b4ca506445c62f75062dc688cc54640e6b4 # v1.1.1
         with:
           path: examples/yarf-example-plugin
+          channel: stable
 
       - name: Install yarf-example-plugin snap
         shell: bash

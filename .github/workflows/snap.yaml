@@ -100,18 +100,38 @@ jobs:
         path: .
 
     - name: Build YARF snap
-      uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+      uses: canonical/craft-actions/snapcraft/pack@e7516b4ca506445c62f75062dc688cc54640e6b4 # v1.1.1
       id: snapcraft
+      with:
+        channel: stable
+
+    - name: Validate built snap
+      id: snap
+      shell: bash
+      env:
+        SNAPS: ${{ steps.snapcraft.outputs.snaps }}
+      run: |
+        set -euo pipefail
+        read -r -a snaps <<< "${SNAPS}"
+        if [[ "${#snaps[@]}" -ne 1 ]]; then
+          echo "Expected exactly one snap, found ${#snaps[@]}: ${SNAPS}" >&2
+          exit 1
+        fi
+        if [[ ! -f "${snaps[0]}" ]]; then
+          echo "Snap artifact does not exist: ${snaps[0]}" >&2
+          exit 1
+        fi
+        printf 'path=%s\n' "${snaps[0]}" >> "${GITHUB_OUTPUT}"
 
     - name: Upload artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: yarf-${{ matrix.arch }}
-        path: ${{ steps.snapcraft.outputs.snap }}
+        path: ${{ steps.snap.outputs.path }}
+        if-no-files-found: error
 
-    - uses: canonical/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
+    - name: Publish YARF snap
       env:
+        SNAP: ${{ steps.snap.outputs.path }}
         SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT }}
-      with:
-        snap: ${{ steps.snapcraft.outputs.snap }}
-        release: edge
+      run: snapcraft upload "${SNAP}" --release=edge
