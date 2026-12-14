@@ -1304,6 +1304,7 @@ class TestVideoInputBase:
             ("usb1-1", {"text": "USB1-1 (Samsung Type-C)"}, False, False),
             ("usb1-1", {"text": "USB1-1 (Samsung Type-C)"}, True, True),
             ("usb1-1", {"text": "HDD1-Ubuntu"}, True, False),
+            ("Device Manager", {"text": "Dev ice Manager"}, False, True),
             ("usb1-1", None, False, False),
         ],
     )

@@ -453,6 +453,9 @@ Press ${button} Until ${target} Is Highlighted
     ...    - ${partial} (optional): Also match when ${target} is only part of the
     ...    highlighted item, instead of requiring the whole item to match.
     ...    Default False.
+    ...    - ${region} (optional): Region to restrict the highlight detection
+    ...    to, for example a menu without its header and footer. Default the
+    ...    whole screen.
     ...
     ...    The highlight is checked after every key press at log level WARN,
     ...    so the log only embeds the images of the final check.
@@ -461,19 +464,20 @@ Press ${button} Until ${target} Is Highlighted
     ...                     ${settle}=0.3
     ...                     ${color_tolerance}=20
     ...                     ${partial}=${False}
+    ...                     ${region}=${None}
     ${previous_level}=      Set Log Level           WARN
     TRY
-        ${reached}=             Is Highlighted Text     ${target}               color_tolerance=${color_tolerance}              partial=${partial}
+        ${reached}=             Is Highlighted Text     ${target}               region=${region}        color_tolerance=${color_tolerance}              partial=${partial}
         FOR    ${index}    IN RANGE    ${max_steps}
             IF    ${reached}    BREAK
             Keys Combo              ${button}
             Sleep                   ${settle}
-            ${reached}=             Is Highlighted Text     ${target}               color_tolerance=${color_tolerance}              partial=${partial}
+            ${reached}=             Is Highlighted Text     ${target}               region=${region}        color_tolerance=${color_tolerance}              partial=${partial}
         END
     FINALLY
         Set Log Level           ${previous_level}
     END
-    ${reached}=             Is Highlighted Text     ${target}               color_tolerance=${color_tolerance}              partial=${partial}
+    ${reached}=             Is Highlighted Text     ${target}               region=${region}        color_tolerance=${color_tolerance}              partial=${partial}
     Should Be True          ${reached}
     ...                     Could not navigate the highlight to '${target}' within ${max_steps} presses.
 
@@ -502,6 +506,9 @@ Press Keys Until ${target} Is Highlighted
     ...    - ${partial} (optional): Also match when ${target} is only part of the
     ...    highlighted item, instead of requiring the whole item to match.
     ...    Default False.
+    ...    - ${region} (optional): Region to restrict the highlight detection
+    ...    to, for example a menu without its header and footer. Default the
+    ...    whole screen.
     ...
     ...    The highlight is checked after every key press at log level WARN,
     ...    so the log only embeds the images of the final check.
@@ -510,18 +517,19 @@ Press Keys Until ${target} Is Highlighted
     ...                     ${settle}=0.3
     ...                     ${color_tolerance}=20
     ...                     ${partial}=${False}
+    ...                     ${region}=${None}
     ${previous_level}=      Set Log Level           WARN
     TRY
-        ${reached}=             Is Highlighted Text     ${target}               color_tolerance=${color_tolerance}              partial=${partial}
+        ${reached}=             Is Highlighted Text     ${target}               region=${region}        color_tolerance=${color_tolerance}              partial=${partial}
         FOR    ${key}    IN    @{keys}
             IF    ${reached}    BREAK
             Keys Combo              ${key}
             Sleep                   ${settle}
-            ${reached}=             Is Highlighted Text     ${target}               color_tolerance=${color_tolerance}              partial=${partial}
+            ${reached}=             Is Highlighted Text     ${target}               region=${region}        color_tolerance=${color_tolerance}              partial=${partial}
         END
     FINALLY
         Set Log Level           ${previous_level}
     END
-    ${reached}=             Is Highlighted Text     ${target}               color_tolerance=${color_tolerance}              partial=${partial}
+    ${reached}=             Is Highlighted Text     ${target}               region=${region}        color_tolerance=${color_tolerance}              partial=${partial}
     Should Be True          ${reached}
     ...                     Could not navigate the highlight to '${target}' with the given keys.

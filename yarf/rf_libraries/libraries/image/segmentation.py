@@ -21,6 +21,14 @@ _MIN_HUE_CHROMA = 20.0
 # Minimum number of regions needed to tell a highlighted one from the rest.
 MIN_OUTLIER_REGIONS = 3
 
+# Background sampling groups RGB values into bins of 2**shift levels per
+# channel, wide enough to absorb camera noise and compression artifacts.
+_BACKGROUND_BIN_SHIFT = 5
+
+# A row of a text line whose most common color covers less than this share
+# crosses the glyphs.
+_INK_ROW_PURITY = 0.9
+
 
 class SegmentationTool:
     """
@@ -172,24 +180,100 @@ class SegmentationTool:
 
     def get_background_color(self, image: Image):
         """
-        Sample the representative background (non-text) color of a crop.
+        Sample the representative background (non-text) color of a text line.
 
-        The text strokes are masked out and the robust HSV color of the
-        remaining pixels is returned, so the value reflects the fill behind
-        the text (for example a selection highlight) rather than the text
-        itself.
+        The pixels are grouped into coarse color bins. When the rows just
+        above and below the glyphs share one color, that color is the
+        background: a highlight bar extends past the glyphs, so this holds
+        even when the highlighted text is drawn in the normal background
+        color. Otherwise the most common color in the middle half of the line
+        is used, since text strokes cover less of it than the fill behind
+        them, and it stays clear of neighbouring rows in tightly packed menus.
 
         Args:
-            image: input image (PIL Image, RGB)
+            image: The text line (PIL Image, RGB).
 
         Returns:
             A tuple containing the representative HSV values (h, s, v) of the
             background
         """
-        text_mask = self.get_text_mask(image)
-        background_mask = cv2.bitwise_not(text_mask)
-        hsv_image = self.convert_image_to_hsv(image)
-        return self._robust_hsv_color(hsv_image, background_mask)
+        bins = self._color_bins(image)
+        selected = self._text_border_mask(bins)
+        if selected is None:
+            height = bins.shape[0]
+            quarter = height // 4
+            selected = np.zeros(bins.shape, dtype=bool)
+            selected[quarter : height - quarter] = True
+
+        dominant, _ = self._most_common(bins[selected])
+        hsv = self.convert_image_to_hsv(image)
+        return self._circular_median_hsv(hsv[selected & (bins == dominant)])
+
+    @staticmethod
+    def _color_bins(image: Image) -> np.ndarray:
+        """
+        Group the pixels of an image into coarse RGB color bins.
+
+        Args:
+            image: Input image (PIL Image).
+
+        Returns:
+            A 2D array holding one integer bin key per pixel.
+        """
+        rgb = np.asarray(image.convert("RGB")).astype(np.int32)
+        rgb >>= _BACKGROUND_BIN_SHIFT
+        return (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+
+    @staticmethod
+    def _most_common(values: np.ndarray) -> tuple[int, float]:
+        """
+        Find the most common value and its share of all values.
+
+        Args:
+            values: A non-empty 1D array.
+
+        Returns:
+            The most common value and the fraction of values equal to it.
+        """
+        unique, counts = np.unique(values, return_counts=True)
+        index = np.argmax(counts)
+        return unique[index], counts[index] / values.size
+
+    def _text_border_mask(self, bins: np.ndarray) -> np.ndarray | None:
+        """
+        Select the rows bordering the glyphs of a text line.
+
+        Rows crossing glyphs mix colors, the others are a single color. The
+        outer columns are ignored, since a highlight bar may stop short of the
+        OCR box.
+
+        Args:
+            bins: Per-pixel color bin keys of the text line.
+
+        Returns:
+            A mask of the rows directly above and below the glyphs, or None
+            when the glyphs touch the top or bottom of the line, or the two
+            rows differ in color.
+        """
+        height, width = bins.shape
+        trim = width // 8
+        core = bins[:, trim : width - trim]
+        ink = [self._most_common(row)[1] < _INK_ROW_PURITY for row in core]
+        if not any(ink):
+            return None
+
+        above = ink.index(True) - 1
+        below = height - ink[::-1].index(True)
+        if above < 0 or below >= height:
+            return None
+        top_color, _ = self._most_common(core[above])
+        bottom_color, _ = self._most_common(core[below])
+        if top_color != bottom_color:
+            return None
+
+        mask = np.zeros(bins.shape, dtype=bool)
+        mask[[above, below], trim : width - trim] = True
+        return mask
 
     def _is_background_similar(
         self,
@@ -278,7 +362,7 @@ class SegmentationTool:
 
         backgrounds = [
             self.get_background_color(
-                self.crop_image_with_padding(image, region, pad=2)
+                self.crop_image_with_padding(image, region, pad=0)
             )
             for region in regions
         ]

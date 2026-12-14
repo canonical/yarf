@@ -9,6 +9,20 @@ from yarf.vendor.RPA.core.geometry import to_region
 from yarf.vendor.RPA.Images import RGB
 
 
+def _text_line(
+    background, text, bar=None, bar_rows=slice(0, None), glyph_rows=None
+):
+    """
+    Draw a 24x56 text line: dense vertical glyph strokes in rows 6-17, on an
+    optional highlight bar spanning columns 4-51.
+    """
+    line = np.full((24, 56, 3), background, "uint8")
+    if bar is not None:
+        line[bar_rows, 4:52] = bar
+    line[glyph_rows or slice(6, 18), 6:50:2] = text
+    return Image.fromarray(line)
+
+
 class TestSegmentation:
     def test_is_hsv_color_similar(self):
         seg = SegmentationTool()
@@ -76,12 +90,37 @@ class TestSegmentation:
         tup = seg._robust_hsv_color(image, mask)
         assert len(tup) == 3
 
-    def test_get_background_color(self):
+    def test_get_background_color_inverted_tight_bar(self):
+        # A black bar tight around text drawn in the normal grey background
+        # color, as in the UEFI firmware setup: the rows bordering the glyphs
+        # are black, though grey covers more of the line.
         seg = SegmentationTool()
-        seg.get_text_mask = Mock(return_value=np.zeros((10, 10), "uint8"))
-        image = Image.fromarray(np.full((10, 10, 3), 128, "uint8"))
-        hsv = seg.get_background_color(image)
-        assert len(hsv) == 3
+        line = _text_line(152, 152, bar=0, bar_rows=slice(3, 21))
+        assert seg.get_background_color(line)[2] == 0
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            # Glyphs reach the top of the line.
+            _text_line(30, 230, glyph_rows=slice(0, 18)),
+            # The glyphs reach the bottom edge of the highlight bar.
+            _text_line(30, 230, bar=(40, 140, 40), bar_rows=slice(3, 18)),
+        ],
+    )
+    def test_get_background_color_falls_back_to_middle(self, line):
+        # Without matching rows above and below the glyphs, the most common
+        # color of the middle half of the line is used.
+        seg = SegmentationTool()
+        middle = np.asarray(line)[6:18].reshape(-1, 3)
+        colors, counts = np.unique(middle, axis=0, return_counts=True)
+        assert seg.get_background_color(line)[2] == max(
+            colors[np.argmax(counts)]
+        )
+
+    def test_get_background_color_plain(self):
+        seg = SegmentationTool()
+        line = Image.fromarray(np.full((10, 10, 3), 128, "uint8"))
+        assert seg.get_background_color(line) == (0.0, 0.0, 128.0)
 
     def test_consensus_hsv_color(self):
         seg = SegmentationTool()
