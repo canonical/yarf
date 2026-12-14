@@ -22,8 +22,9 @@ _MIN_HUE_CHROMA = 20.0
 MIN_OUTLIER_REGIONS = 3
 
 # Background sampling groups RGB values into bins of 2**shift levels per
-# channel, wide enough to absorb camera noise and compression artifacts.
-_BACKGROUND_BIN_SHIFT = 5
+# channel. A color is counted together with its neighbouring bins, so noise
+# that splits it across a bin boundary does not split its count.
+_BACKGROUND_BIN_SHIFT = 4
 
 # A row of a text line whose most common color covers less than this share
 # crosses the glyphs.
@@ -202,12 +203,12 @@ class SegmentationTool:
         if selected is None:
             height = bins.shape[0]
             quarter = height // 4
-            selected = np.zeros(bins.shape, dtype=bool)
+            selected = np.zeros(bins.shape[:2], dtype=bool)
             selected[quarter : height - quarter] = True
 
-        dominant, _ = self._most_common(bins[selected])
+        _, dominant, _ = self._most_common(bins[selected])
         hsv = self.convert_image_to_hsv(image)
-        return self._circular_median_hsv(hsv[selected & (bins == dominant)])
+        return self._circular_median_hsv(hsv[selected][dominant])
 
     @staticmethod
     def _color_bins(image: Image) -> np.ndarray:
@@ -218,26 +219,32 @@ class SegmentationTool:
             image: Input image (PIL Image).
 
         Returns:
-            A 2D array holding one integer bin key per pixel.
+            An array of shape (height, width, 3) holding the bin of each
+            channel of each pixel.
         """
         rgb = np.asarray(image.convert("RGB")).astype(np.int32)
-        rgb >>= _BACKGROUND_BIN_SHIFT
-        return (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+        return rgb >> _BACKGROUND_BIN_SHIFT
 
     @staticmethod
-    def _most_common(values: np.ndarray) -> tuple[int, float]:
+    def _most_common(bins: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
         """
-        Find the most common value and its share of all values.
+        Find the most common color among pixel color bins.
+
+        Each bin is counted together with the bins next to it, so a color
+        split across a bin boundary by noise keeps its whole count.
 
         Args:
-            values: A non-empty 1D array.
+            bins: A non-empty array of shape (N, 3) of pixel color bins.
 
         Returns:
-            The most common value and the fraction of values equal to it.
+            The most common bin, a mask of the pixels within one bin of it,
+            and the fraction of pixels in that mask.
         """
-        unique, counts = np.unique(values, return_counts=True)
-        index = np.argmax(counts)
-        return unique[index], counts[index] / values.size
+        unique, counts = np.unique(bins, axis=0, return_counts=True)
+        near = np.abs(unique[:, None] - unique[None, :]).max(axis=2) <= 1
+        best = unique[np.argmax(near @ counts)]
+        mask = np.abs(bins - best).max(axis=1) <= 1
+        return best, mask, float(mask.mean())
 
     def _text_border_mask(self, bins: np.ndarray) -> np.ndarray | None:
         """
@@ -248,30 +255,37 @@ class SegmentationTool:
         OCR box.
 
         Args:
-            bins: Per-pixel color bin keys of the text line.
+            bins: Per-pixel color bins of the text line, of shape
+                (height, width, 3).
 
         Returns:
             A mask of the rows directly above and below the glyphs, or None
-            when the glyphs touch the top or bottom of the line, or the two
+            when the glyphs reach the top or bottom of the line, or the two
             rows differ in color.
         """
-        height, width = bins.shape
-        trim = width // 8
+        height, width = bins.shape[:2]
+        trim = min(max(width // 8, height // 4), (width - 1) // 2)
         core = bins[:, trim : width - trim]
-        ink = [self._most_common(row)[1] < _INK_ROW_PURITY for row in core]
-        if not any(ink):
+        ink = [self._most_common(row)[2] < _INK_ROW_PURITY for row in core]
+        ink_rows = np.flatnonzero(ink)
+        if ink_rows.size == 0:
             return None
 
-        above = ink.index(True) - 1
-        below = height - ink[::-1].index(True)
+        # The glyphs of this line are the block of mixed rows nearest the
+        # middle; a margin may reach into the glyphs of a neighbouring row.
+        above = below = ink_rows[np.argmin(np.abs(ink_rows - height // 2))]
+        while above >= 0 and ink[above]:
+            above -= 1
+        while below < height and ink[below]:
+            below += 1
         if above < 0 or below >= height:
             return None
-        top_color, _ = self._most_common(core[above])
-        bottom_color, _ = self._most_common(core[below])
-        if top_color != bottom_color:
+        top_color, _, _ = self._most_common(core[above])
+        bottom_color, _, _ = self._most_common(core[below])
+        if np.abs(top_color - bottom_color).max() > 1:
             return None
 
-        mask = np.zeros(bins.shape, dtype=bool)
+        mask = np.zeros(bins.shape[:2], dtype=bool)
         mask[[above, below], trim : width - trim] = True
         return mask
 
@@ -362,7 +376,7 @@ class SegmentationTool:
 
         backgrounds = [
             self.get_background_color(
-                self.crop_image_with_padding(image, region, pad=0)
+                self.crop_image_with_padding(image, region, pad=2)
             )
             for region in regions
         ]
