@@ -22,6 +22,8 @@ Task Tags
 # --variable CONTRAST:0.55 --variable COLOR_TOLERANCE:10
 ${CONTRAST}             0.85
 ${COLOR_TOLERANCE}      20
+# The whole 1280x1024 display the CI runs on.
+&{SCREEN}               left=0    top=0    right=1280    bottom=1024
 
 
 *** Test Cases ***
@@ -35,7 +37,7 @@ Press Button Until Target Is Highlighted Moves The Highlight
     [Documentation]    Press ${button} Until ${target} Is Highlighted moves the
     ...    highlight onto the target word.
     [Tags]                  yarf:certification_status: blocker
-    Press Right Until flame Is Highlighted          color_tolerance=${COLOR_TOLERANCE}
+    Press Right Until flame Is Highlighted          color_tolerance=${COLOR_TOLERANCE}              region=${SCREEN}
     ${on_target}=           Is Highlighted Text     flame                   color_tolerance=${COLOR_TOLERANCE}
     Should Be True          ${on_target}
     ${on_start}=            Is Highlighted Text     apple                   color_tolerance=${COLOR_TOLERANCE}
