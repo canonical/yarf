@@ -271,6 +271,10 @@ Press LEFT Button
 <li>${partial} (optional): Also match when ${target} is only part of the</li>
 </ul>
 <p>highlighted item, instead of requiring the whole item to match. Default False.</p>
+<ul>
+<li>${region} (optional): Region to restrict the highlight detection</li>
+</ul>
+<p>to, for example a menu without its header and footer. Default the whole screen.</p>
 <p>The highlight is checked after every key press at log level WARN, so the log only embeds the images of the final check.</p>
 
 #### Positional and named arguments
@@ -281,6 +285,7 @@ Press LEFT Button
 | settle          |      | 0.3           | POSITIONAL_OR_NAMED | No       |               |
 | color_tolerance |      | 20            | POSITIONAL_OR_NAMED | No       |               |
 | partial         |      | \$\{False}    | POSITIONAL_OR_NAMED | No       |               |
+| region          |      | \$\{None}     | POSITIONAL_OR_NAMED | No       |               |
 
 <hr style="border:1px solid grey">
 
@@ -374,6 +379,10 @@ Press Key And Match    Down    ${CURDIR}/menu.png    tentatives=5
 <li>${partial} (optional): Also match when ${target} is only part of the</li>
 </ul>
 <p>highlighted item, instead of requiring the whole item to match. Default False.</p>
+<ul>
+<li>${region} (optional): Region to restrict the highlight detection</li>
+</ul>
+<p>to, for example a menu without its header and footer. Default the whole screen.</p>
 <p>The highlight is checked after every key press at log level WARN, so the log only embeds the images of the final check.</p>
 
 #### Positional and named arguments
@@ -384,6 +393,7 @@ Press Key And Match    Down    ${CURDIR}/menu.png    tentatives=5
 | settle          |      | 0.3           | POSITIONAL_OR_NAMED | No       |               |
 | color_tolerance |      | 20            | POSITIONAL_OR_NAMED | No       |               |
 | partial         |      | \$\{False}    | POSITIONAL_OR_NAMED | No       |               |
+| region          |      | \$\{None}     | POSITIONAL_OR_NAMED | No       |               |
 
 <hr style="border:1px solid grey">
 

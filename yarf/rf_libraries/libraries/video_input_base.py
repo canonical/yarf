@@ -657,7 +657,8 @@ class VideoInputBase(ABC):
         Check whether the currently highlighted menu item matches text.
 
         Uses `Get Highlighted Text` to read the selected item and compares it
-        with ``text``, ignoring case and surrounding whitespace. By default
+        with ``text``, ignoring case and whitespace, since OCR may split or
+        join words in fixed-width fonts. By default
         the whole item must match, so "USB1" does not match "USB10". Set
         ``partial`` to also accept ``text`` appearing anywhere within the
         item. Useful for asserting or waiting on the selection while
@@ -680,7 +681,7 @@ class VideoInputBase(ABC):
         Raises:
             ValueError: If ``text`` is empty.
         """
-        expected = text.strip().casefold()
+        expected = "".join(text.split()).casefold()
         if not expected:
             raise ValueError("Empty search string")
 
@@ -690,7 +691,7 @@ class VideoInputBase(ABC):
         if highlighted is None:
             return False
 
-        actual = highlighted["text"].strip().casefold()
+        actual = "".join(highlighted["text"].split()).casefold()
         return expected in actual if partial else expected == actual
 
     @keyword

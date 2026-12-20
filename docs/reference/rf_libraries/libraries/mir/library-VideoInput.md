@@ -152,7 +152,7 @@ ${image}=    Grab Screenshot
 ### Is Highlighted Text
 
 <p>Check whether the currently highlighted menu item matches text.</p>
-<p>Uses <a class="name" href="#get-highlighted-text" title='"Get Highlighted Text" keyword'>Get Highlighted Text</a> to read the selected item and compares it with <code>text</code>, ignoring case and surrounding whitespace. By default the whole item must match, so "USB1" does not match "USB10". Set <code>partial</code> to also accept <code>text</code> appearing anywhere within the item. Useful for asserting or waiting on the selection while navigating a menu.</p>
+<p>Uses <a class="name" href="#get-highlighted-text" title='"Get Highlighted Text" keyword'>Get Highlighted Text</a> to read the selected item and compares it with <code>text</code>, ignoring case and whitespace, since OCR may split or join words in fixed-width fonts. By default the whole item must match, so "USB1" does not match "USB10". Set <code>partial</code> to also accept <code>text</code> appearing anywhere within the item. Useful for asserting or waiting on the selection while navigating a menu.</p>
 
 #### Return
 
