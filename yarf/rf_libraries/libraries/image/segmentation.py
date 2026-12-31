@@ -21,6 +21,15 @@ _MIN_HUE_CHROMA = 20.0
 # Minimum number of regions needed to tell a highlighted one from the rest.
 MIN_OUTLIER_REGIONS = 3
 
+# Background sampling groups RGB values into bins of 2**shift levels per
+# channel. A color is counted together with its neighbouring bins, so noise
+# that splits it across a bin boundary does not split its count.
+_BACKGROUND_BIN_SHIFT = 4
+
+# A row of a text line whose most common color covers less than this share
+# crosses the glyphs.
+_INK_ROW_PURITY = 0.9
+
 
 class SegmentationTool:
     """
@@ -172,24 +181,113 @@ class SegmentationTool:
 
     def get_background_color(self, image: Image):
         """
-        Sample the representative background (non-text) color of a crop.
+        Sample the representative background (non-text) color of a text line.
 
-        The text strokes are masked out and the robust HSV color of the
-        remaining pixels is returned, so the value reflects the fill behind
-        the text (for example a selection highlight) rather than the text
-        itself.
+        The pixels are grouped into coarse color bins. When the rows just
+        above and below the glyphs share one color, that color is the
+        background: a highlight bar extends past the glyphs, so this holds
+        even when the highlighted text is drawn in the normal background
+        color. Otherwise the most common color in the middle half of the line
+        is used, since text strokes cover less of it than the fill behind
+        them, and it stays clear of neighbouring rows in tightly packed menus.
 
         Args:
-            image: input image (PIL Image, RGB)
+            image: The text line (PIL Image, RGB).
 
         Returns:
             A tuple containing the representative HSV values (h, s, v) of the
             background
         """
-        text_mask = self.get_text_mask(image)
-        background_mask = cv2.bitwise_not(text_mask)
-        hsv_image = self.convert_image_to_hsv(image)
-        return self._robust_hsv_color(hsv_image, background_mask)
+        bins = self._color_bins(image)
+        selected = self._text_border_mask(bins)
+        if selected is None:
+            height = bins.shape[0]
+            quarter = height // 4
+            selected = np.zeros(bins.shape[:2], dtype=bool)
+            selected[quarter : height - quarter] = True
+
+        _, dominant, _ = self._most_common(bins[selected])
+        hsv = self.convert_image_to_hsv(image)
+        return self._circular_median_hsv(hsv[selected][dominant])
+
+    @staticmethod
+    def _color_bins(image: Image) -> np.ndarray:
+        """
+        Group the pixels of an image into coarse RGB color bins.
+
+        Args:
+            image: Input image (PIL Image).
+
+        Returns:
+            An array of shape (height, width, 3) holding the bin of each
+            channel of each pixel.
+        """
+        rgb = np.asarray(image.convert("RGB")).astype(np.int32)
+        return rgb >> _BACKGROUND_BIN_SHIFT
+
+    @staticmethod
+    def _most_common(bins: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+        """
+        Find the most common color among pixel color bins.
+
+        Each bin is counted together with the bins next to it, so a color
+        split across a bin boundary by noise keeps its whole count.
+
+        Args:
+            bins: A non-empty array of shape (N, 3) of pixel color bins.
+
+        Returns:
+            The most common bin, a mask of the pixels within one bin of it,
+            and the fraction of pixels in that mask.
+        """
+        unique, counts = np.unique(bins, axis=0, return_counts=True)
+        near = np.abs(unique[:, None] - unique[None, :]).max(axis=2) <= 1
+        best = unique[np.argmax(near @ counts)]
+        mask = np.abs(bins - best).max(axis=1) <= 1
+        return best, mask, float(mask.mean())
+
+    def _text_border_mask(self, bins: np.ndarray) -> np.ndarray | None:
+        """
+        Select the rows bordering the glyphs of a text line.
+
+        Rows crossing glyphs mix colors, the others are a single color. The
+        outer columns are ignored, since a highlight bar may stop short of the
+        OCR box.
+
+        Args:
+            bins: Per-pixel color bins of the text line, of shape
+                (height, width, 3).
+
+        Returns:
+            A mask of the rows directly above and below the glyphs, or None
+            when the glyphs reach the top or bottom of the line, or the two
+            rows differ in color.
+        """
+        height, width = bins.shape[:2]
+        trim = min(max(width // 8, height // 4), (width - 1) // 2)
+        core = bins[:, trim : width - trim]
+        ink = [self._most_common(row)[2] < _INK_ROW_PURITY for row in core]
+        ink_rows = np.flatnonzero(ink)
+        if ink_rows.size == 0:
+            return None
+
+        # The glyphs of this line are the block of mixed rows nearest the
+        # middle; a margin may reach into the glyphs of a neighbouring row.
+        above = below = ink_rows[np.argmin(np.abs(ink_rows - height // 2))]
+        while above >= 0 and ink[above]:
+            above -= 1
+        while below < height and ink[below]:
+            below += 1
+        if above < 0 or below >= height:
+            return None
+        top_color, _, _ = self._most_common(core[above])
+        bottom_color, _, _ = self._most_common(core[below])
+        if np.abs(top_color - bottom_color).max() > 1:
+            return None
+
+        mask = np.zeros(bins.shape[:2], dtype=bool)
+        mask[[above, below], trim : width - trim] = True
+        return mask
 
     def _is_background_similar(
         self,

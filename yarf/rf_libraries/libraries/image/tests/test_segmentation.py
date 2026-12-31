@@ -5,8 +5,22 @@ import pytest
 from PIL import Image
 
 from yarf.rf_libraries.libraries.image.segmentation import SegmentationTool
-from yarf.vendor.RPA.core.geometry import to_region
+from yarf.vendor.RPA.core.geometry import Region, to_region
 from yarf.vendor.RPA.Images import RGB
+
+
+def _text_line(
+    background, text, bar=None, bar_rows=slice(0, None), glyph_rows=None
+):
+    """
+    Draw a 24x56 text line: dense vertical glyph strokes in rows 6-17, on an
+    optional highlight bar spanning columns 4-51.
+    """
+    line = np.full((24, 56, 3), background, "uint8")
+    if bar is not None:
+        line[bar_rows, 4:52] = bar
+    line[glyph_rows or slice(6, 18), 6:50:2] = text
+    return Image.fromarray(line)
 
 
 class TestSegmentation:
@@ -76,12 +90,71 @@ class TestSegmentation:
         tup = seg._robust_hsv_color(image, mask)
         assert len(tup) == 3
 
-    def test_get_background_color(self):
+    def test_get_background_color_inverted_tight_bar(self):
+        # A black bar tight around text drawn in the normal grey background
+        # color, as in the UEFI firmware setup: the rows bordering the glyphs
+        # are black, though grey covers more of the line.
         seg = SegmentationTool()
-        seg.get_text_mask = Mock(return_value=np.zeros((10, 10), "uint8"))
-        image = Image.fromarray(np.full((10, 10, 3), 128, "uint8"))
-        hsv = seg.get_background_color(image)
-        assert len(hsv) == 3
+        line = _text_line(152, 152, bar=0, bar_rows=slice(3, 21))
+        assert seg.get_background_color(line)[2] == 0
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            # Glyphs reach the top of the line.
+            _text_line(30, 230, glyph_rows=slice(0, 18)),
+            # The glyphs reach the bottom edge of the highlight bar.
+            _text_line(30, 230, bar=(40, 140, 40), bar_rows=slice(3, 18)),
+        ],
+    )
+    def test_get_background_color_falls_back_to_middle(self, line):
+        # Without matching rows above and below the glyphs, the most common
+        # color of the middle half of the line is used.
+        seg = SegmentationTool()
+        middle = np.asarray(line)[6:18].reshape(-1, 3)
+        colors, counts = np.unique(middle, axis=0, return_counts=True)
+        assert seg.get_background_color(line)[2] == max(
+            colors[np.argmax(counts)]
+        )
+
+    def test_get_background_color_plain(self):
+        seg = SegmentationTool()
+        line = Image.fromarray(np.full((10, 10, 3), 128, "uint8"))
+        assert seg.get_background_color(line) == (0.0, 0.0, 128.0)
+
+    def test_get_background_color_narrow_line(self):
+        # A single character can be narrower than the columns trimmed from
+        # the sides of a line, which must leave at least one column.
+        seg = SegmentationTool()
+        line = np.full((24, 4, 3), 30, "uint8")
+        line[6:18, 1] = 230
+        assert seg.get_background_color(Image.fromarray(line))[2] == 30
+
+    def test_get_background_color_noise_across_bins(self):
+        # Grey around RGB 128 with noise straddling a bin boundary in every
+        # channel must still outweigh black strokes covering a fifth of it.
+        seg = SegmentationTool()
+        rng = np.random.default_rng(0)
+        line = rng.choice([126, 130], size=(24, 56, 3)).astype("uint8")
+        line[:, ::5] = 0
+        hue, sat, value = seg.get_background_color(Image.fromarray(line))
+        assert 126 <= value <= 130
+
+    @patch("yarf.rf_libraries.libraries.image.segmentation.log_image")
+    def test_find_outlier_region_index_glyph_tight_regions(
+        self, mock_log_image
+    ):
+        # OCR boxes cut to the glyphs leave no rows above or below them, so
+        # a margin is sampled to reach the tight inverted highlight bar.
+        seg = SegmentationTool()
+        lines = [
+            _text_line(152, 0),
+            _text_line(152, 152, bar=0, bar_rows=slice(3, 21)),
+            _text_line(152, 0),
+        ]
+        image = Image.fromarray(np.vstack([np.asarray(i) for i in lines]))
+        regions = [Region(6, 6 + 24 * i, 50, 18 + 24 * i) for i in range(3)]
+        assert seg.find_outlier_region_index(image, regions) == 1
 
     def test_consensus_hsv_color(self):
         seg = SegmentationTool()
